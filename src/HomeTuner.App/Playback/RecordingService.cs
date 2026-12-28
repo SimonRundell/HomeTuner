@@ -14,7 +14,7 @@ internal sealed class RecordingService(LibVLC vlc)
     private MediaPlayer? _player;
     private string _folder = "";
     private string _path = "";
-    private DateTime _started, _lastGrowth;
+    private DateTime _started, _startedUtc, _lastGrowth;
     private TimeSpan? _limit;
     private long _lastLength;
     private int _part;
@@ -25,7 +25,7 @@ internal sealed class RecordingService(LibVLC vlc)
     public Channel? Current { get; private set; }
 
     /// <summary>Time since the recording began.</summary>
-    public TimeSpan Elapsed => Current is null ? TimeSpan.Zero : DateTime.Now - _started;
+    public TimeSpan Elapsed => Current is null ? TimeSpan.Zero : DateTime.UtcNow - _startedUtc;
 
     /// <summary>Starts recording.</summary>
     /// <param name="channel">Stream to record.</param>
@@ -46,6 +46,7 @@ internal sealed class RecordingService(LibVLC vlc)
         if (FreeSpace(folder) < RecordingPlan.MinimumToStart) return "Less than 2 GB free on the recording drive.";
 
         (Current, _folder, _limit, _started, _part) = (channel, folder, limit, DateTime.Now, 0);
+        _startedUtc = DateTime.UtcNow;
         StartPart();
         return null;
     }
@@ -59,9 +60,9 @@ internal sealed class RecordingService(LibVLC vlc)
         if (FreeSpace(_folder) < RecordingPlan.MinimumToContinue) return End("Recording stopped: the drive is nearly full.");
 
         var length = File.Exists(_path) ? new FileInfo(_path).Length : 0;
-        if (length > _lastLength) (_lastLength, _lastGrowth) = (length, DateTime.Now);
+        if (length > _lastLength) (_lastLength, _lastGrowth) = (length, DateTime.UtcNow);
 
-        var dropped = _player.State is VLCState.Ended or VLCState.Error || DateTime.Now - _lastGrowth > StallLimit;
+        var dropped = _player.State is VLCState.Ended or VLCState.Error || DateTime.UtcNow - _lastGrowth > StallLimit;
         if (!dropped) return null;
 
         // A stream that is not live sends the same thing again on reconnecting. Keep one copy and finish.
@@ -99,7 +100,8 @@ internal sealed class RecordingService(LibVLC vlc)
     {
         _part++;
         _path = RecordingPlan.NextPath(_folder, Current!, _started, _part);
-        (_lastLength, _lastGrowth) = (0, DateTime.Now);
+        (_lastLength, _lastGrowth) = (0, DateTime.UtcNow);
+        File.Create(_path).Dispose(); // claims the name, so a second recording cannot choose it
         using var media = MediaFactory.Create(vlc, Current!);
         media.AddOption(RecordingPlan.SoutOption(_path, Current!));
         media.AddOption(":sout-all");

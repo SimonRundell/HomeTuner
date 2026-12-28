@@ -1,5 +1,27 @@
 # Progress
 
+## 0.4.0 to 0.6.0 (28 December 2026)
+
+All of DESIGN-v2.md, built in one go and committed as separate versions. See "Versions" in README.md.
+
+### Checked
+
+* 27 unit tests pass, including guide matching, clash and clock-change rules, and Xtream parsing.
+* Smoke test under Wine against the live guide files and the stand-in server: guide column and schedule window, adding an account, playing and recording one of its channels, booking a programme, that booking resuming after a restart, the close-to-tray question, and no password in `userdata.json` or `schedules.json`.
+
+### Not yet checked
+
+* Real Windows PC: tray icon and balloon, keeping the PC awake, encryption of `accounts.dat`, dark mode.
+* A real Xtream provider.
+* Daily and weekly repeats over real days, two recordings at once, editing and cancelling bookings, choosing a guide channel by hand.
+
+### Differences from DESIGN-v2.md
+
+* Account channels count as English, so the English filter does not hide them.
+* The account name is offered in the group list, not as a separate filter.
+* Only one copy of HomeTuner can run; starting it again shows the first.
+* Many channels, especially Australian regional ones, have no automatic guide match.
+
 ## 0.3.0 (28 December 2026)
 
 * Worldwide channel lists: Free-TV (all countries), iptv-org English and iptv-org UK.
@@ -37,6 +59,6 @@ All version 1 features in DESIGN.md are written. Design decisions: name HomeTune
 * No separate `FullScreenHost` form: full screen hides the panels of the main window, which keeps the video running.
 * A stream that replays identically on reconnect is treated as finished, and the duplicate is deleted.
 
-### Version 2 ideas
+### Version 2 ideas (from 0.1.0; the first three are now done)
 
 * Timed recordings.

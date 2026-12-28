@@ -1,6 +1,6 @@
 # HomeTuner
 
-A small IPTV and internet radio player for Windows, using free public sources. C#, .NET 10, Windows Forms, LibVLC.
+A small IPTV and internet radio player for Windows, using free public sources or your own Xtream account. C#, .NET 10, Windows Forms, LibVLC.
 
 ## Run it
 
@@ -28,6 +28,9 @@ Tests: `dotnet test`
 * While a radio station plays, its icon fills the screen. Stations without one show the HomeTuner icon.
 * **Record** records what is playing (or selected). Set **Stop after (min)** for a time limit.
 * **Recordings** plays or deletes what you have recorded. Files are in `Videos\HomeTuner`.
+* **Now**, the panel under the video and **Schedule** show the TV guide.
+* **Recordings**, **Scheduled** holds your timed recordings.
+* **Accounts** adds an Xtream login. Its channels join the TV tab; pick the account name in the group list to see only those.
 
 | Key | Action |
 |---|---|
@@ -46,9 +49,9 @@ Tests: `dotnet test`
 
 | File | Purpose |
 |---|---|
-| `.config.json` | Playlists, radio country, recording folder, refresh interval |
+| `.config.json` | Playlists, guide files, radio country, recording folder, refresh interval |
 | `trusted-hosts.json` | Hosts shown by default |
-| `%LOCALAPPDATA%\HomeTuner` | Favourites, history, My List (`mylist.m3u`), your host choices, cached playlists |
+| `%LOCALAPPDATA%\HomeTuner` | Favourites, history, My List (`mylist.m3u`), your host choices, cached playlists and guides, timed recordings (`schedules.json`), accounts (`accounts.dat`) |
 
 The program reads `.config.json` and `trusted-hosts.json` from beside `HomeTuner.exe`. The build copies them there, and **Settings** saves to that copy, so a later change to the one in this folder replaces it.
 
@@ -59,6 +62,28 @@ The program reads `.config.json` and `trusted-hosts.json` from beside `HomeTuner
 * My List plays whatever you put on it. Check that you have the right to watch a stream; unknown servers can see your IP address.
 * Streams change and fail. Many BBC channels only work from the UK.
 
+## Versions
+
+### 0.4.0: TV guide
+
+* A **Now** column, now and next below the video, and a **Schedule** window for each day.
+* Guides are XMLTV files listed under `guides` in `.config.json`, refreshed every 12 hours. They cover about four days.
+* Channels are matched by code, then name. Right-click, **Choose guide channel**, to fix a wrong or missing match. Unmatched channels show "No EPG Available".
+
+### 0.5.0: timed recordings
+
+* Book from the **Schedule** window (2 minutes before, 5 after), or right-click a channel or station, **Schedule recording**. Once, daily or weekly.
+* **Recordings**, **Scheduled** lists, edits and cancels them. Up to two recordings run at once; click the red **REC** text to stop one.
+* HomeTuner must be running; it can sit in the system tray. It keeps Windows awake from ten minutes before, but **cannot wake a sleeping or switched-off PC**.
+
+### 0.6.0: Xtream accounts
+
+* **Accounts**, **Add account**: name, server address, user name and password. The login is checked before it is saved. Live channels only.
+* Logins are encrypted with Windows data protection in `accounts.dat`, tied to your Windows user. Favourites, history, My List and schedules store only a channel reference.
+* Most servers use plain `http`, so your password crosses the network unencrypted. The app warns you.
+* Account channels always count as English and trusted. Only use a provider that is licensed to carry them.
+* Tested against the stand-in server in `tests/mock`, not a real provider.
+
 ## Licence
 
-[CC BY-NC-SA 4.0](LICENSE.md): credit the author, non-commercial use only, share changes under the same terms.
+[CC BY-NC-SA 4.0](LICENSE.md): you may copy, share and adapt this for non-commercial purposes if you credit the author, say what you changed and release your version under the same licence. Full terms: <https://creativecommons.org/licenses/by-nc-sa/4.0/>.

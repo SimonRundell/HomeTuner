@@ -17,11 +17,33 @@ public sealed class PlaylistSource
     public bool Enabled { get; set; } = true;
 }
 
+/// <summary>One XMLTV guide file.</summary>
+public sealed class GuideSource
+{
+    /// <summary>Name, unique among sources.</summary>
+    public string Name { get; set; } = "";
+    /// <summary>Web address or file path.</summary>
+    public string Url { get; set; } = "";
+    /// <summary>Country the guide covers, or empty.</summary>
+    public string Country { get; set; } = "";
+    /// <summary>Whether the guide is loaded.</summary>
+    public bool Enabled { get; set; } = true;
+    /// <summary>Set for an account's guide, whose address holds a password.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Private { get; set; }
+    /// <summary>Name safe to show in messages.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string Label { get => _label ?? Name; set => _label = value; }
+    private string? _label;
+}
+
 /// <summary>Contents of .config.json.</summary>
 public sealed class AppConfig
 {
     /// <summary>Playlists to load.</summary>
     public List<PlaylistSource> Playlists { get; set; } = [];
+    /// <summary>TV guide files.</summary>
+    public List<GuideSource> Guides { get; set; } = [];
     /// <summary>ISO country code for the radio search. Empty searches worldwide.</summary>
     public string RadioCountryCode { get; set; } = "";
     /// <summary>Folder for recordings. Empty means Videos\HomeTuner.</summary>
@@ -47,6 +69,8 @@ public sealed class UserData
     public bool TrustedOnly { get; set; }
     /// <summary>Radio country chosen in the window. Null means the configured one.</summary>
     public string? RadioCountry { get; set; }
+    /// <summary>Guide channels picked by hand: playlist channel key to guide channel key.</summary>
+    public Dictionary<string, string> GuideOverrides { get; set; } = [];
     /// <summary>Volume from 0 to 100.</summary>
     public int Volume { get; set; } = 80;
 

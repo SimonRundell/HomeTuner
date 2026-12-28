@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using HomeTuner.Core.Models;
+using HomeTuner.Core.Xtream;
 
 namespace HomeTuner.Core.Playlists;
 
@@ -20,8 +21,10 @@ public static partial class M3uParser
     /// <param name="keepAdult">Keep adult entries. Only for the user's own list.</param>
     /// <param name="readRadio">Honour radio="true". Never set this for a public playlist,
     /// because radio stations bypass the trust filter.</param>
+    /// <param name="allowAccounts">Accept account references. Only for files the app wrote itself.</param>
     /// <returns>Channels in playlist order.</returns>
-    public static List<Channel> Parse(TextReader reader, bool keepAdult = false, bool readRadio = false)
+    public static List<Channel> Parse(TextReader reader, bool keepAdult = false, bool readRadio = false,
+        bool allowAccounts = false)
     {
         var result = new List<Channel>();
         Channel? pending = null;
@@ -47,7 +50,7 @@ public static partial class M3uParser
             }
             else if (line.Length > 0 && line[0] != '#' && pending is not null)
             {
-                if (IsStreamAddress(line) && (keepAdult || !IsAdult(pending)))
+                if ((IsStreamAddress(line) || allowAccounts && XtreamAddress.IsReference(line)) && (keepAdult || !IsAdult(pending)))
                 {
                     result.Add(pending with { Url = line });
                 }

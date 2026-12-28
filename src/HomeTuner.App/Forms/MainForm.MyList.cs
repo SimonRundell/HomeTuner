@@ -1,5 +1,6 @@
 using HomeTuner.Core.Models;
 using HomeTuner.Core.Playlists;
+using HomeTuner.Core.Xtream;
 
 namespace HomeTuner.App.Forms;
 
@@ -60,6 +61,11 @@ internal sealed partial class MainForm
     private void EditEntry()
     {
         if (_myList is null || _mode != Mode.MyList || SelectedChannel is not { } channel) return;
+        if (XtreamAddress.IsReference(channel.Url))
+        {
+            _status.Text = "Account channels cannot be edited.";
+            return;
+        }
         using var form = new ChannelForm(channel);
         if (form.ShowDialog(this) != DialogResult.OK) return;
         if (_myList.Replace(channel.Url, form.Result)) MyListChanged($"Saved {form.Result.Name}.");

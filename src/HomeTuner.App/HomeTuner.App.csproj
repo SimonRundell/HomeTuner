@@ -17,6 +17,7 @@
     <ProjectReference Include="..\HomeTuner.Core\HomeTuner.Core.csproj" />
     <PackageReference Include="LibVLCSharp.WinForms" Version="3.10.2" />
     <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.24" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="..\..\HomeTuner.ico" LogicalName="HomeTuner.ico" />

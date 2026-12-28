@@ -5,8 +5,10 @@ using HomeTuner.App.Playback;
 using HomeTuner.Core.Models;
 using HomeTuner.Core.Playlists;
 using HomeTuner.Core.Radio;
+using HomeTuner.Core.Scheduling;
 using HomeTuner.Core.Storage;
 using HomeTuner.Core.Trust;
+using HomeTuner.Core.Xtream;
 using LibVLCSharp.Shared;
 using LibVLCSharp.WinForms;
 using Microsoft.VisualBasic.FileIO;
@@ -32,7 +34,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
     private readonly RadioBrowserClient _radio;
     private readonly LibVLC _vlc;
     private readonly PlaybackService _playback;
-    private readonly RecordingService _recording;
+    private readonly RecordingManager _recording;
     private readonly LogoCache _logos;
 
     private List<Channel> _tv = [], _stations = [], _shown = [];
@@ -40,7 +42,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
     private Mode _mode = Mode.Tv;
     private Channel? _playing;
     private int _loadGeneration, _searchGeneration, _artGeneration;
-    private bool _fullScreen, _closing, _readyToClose, _fillingGroups;
+    private bool _fullScreen, _closing, _readyToClose, _fillingGroups, _quitting;
 
     private readonly SplitContainer _split = new() { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1 };
     private readonly FlowLayoutPanel _topBar = Bar(DockStyle.Top);
@@ -78,7 +80,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
     {
         Text = "HomeTuner";
         Icon = AppIcon.Window;
-        ClientSize = new Size(1180, 700);
+        ClientSize = new Size(1280, 720);
         MinimumSize = new Size(900, 560);
         StartPosition = FormStartPosition.CenterScreen;
 
@@ -94,15 +96,18 @@ internal sealed partial class MainForm : Form, IMessageFilter
         LibVLCSharp.Shared.Core.Initialize();
         _vlc = new LibVLC();
         _playback = new PlaybackService(_vlc);
-        _recording = new RecordingService(_vlc);
+        _recording = new RecordingManager(_vlc);
         _logos = new LogoCache(_http, _images);
         _logos.Loaded += () => { if (!_closing) _list.Invalidate(); };
         _video.MediaPlayer = _playback.Player;
 
+        BuildGuidePanel();
+        SetUpScheduling();
         BuildLayout();
         WireEvents();
         WireMyList();
         LoadMyList();
+        SetUpAccounts();
     }
 
     private string DataPath => Path.Combine(_dataFolder, "userdata.json");
@@ -126,10 +131,17 @@ internal sealed partial class MainForm : Form, IMessageFilter
             _topBar.Controls.Add(tab);
         }
         var refresh = Button("Refresh");
-        refresh.Click += async (_, _) => await LoadPlaylistsAsync(TimeSpan.Zero);
+        refresh.Click += async (_, _) =>
+        {
+            await LoadPlaylistsAsync(TimeSpan.Zero);
+            await LoadAccountsAsync();
+            await LoadGuideAsync(TimeSpan.Zero);
+        };
         var settings = Button("Settings");
         settings.Click += async (_, _) => await ShowSettingsAsync();
-        _topBar.Controls.AddRange([_search, refresh, settings]);
+        var accounts = Button("Accounts");
+        accounts.Click += async (_, _) => await ShowAccountsAsync();
+        _topBar.Controls.AddRange([_search, refresh, accounts, settings]);
 
         _view.Items.AddRange(["All", "Favourites", "Recent"]);
         _view.SelectedIndex = 0;
@@ -138,12 +150,14 @@ internal sealed partial class MainForm : Form, IMessageFilter
         FillRadioCountries();
         var filters = Bar(DockStyle.Top);
         filters.Controls.AddRange([_view, _country, _group, _english, _trustedOnly, _radioCountry, _tag, _radioSearch,
-            _addEntry, _editEntry, _removeEntry, _import, _openFolder, _delete]);
+            _addEntry, _editEntry, _removeEntry, _import,
+            _recordingView, _addSchedule, _editSchedule, _openFolder, _delete]);
         filters.WrapContents = true;
 
         _list.SmallImageList = _images;
-        _list.Columns.Add("Name", 200);
-        _list.Columns.Add("Country", 110);
+        _list.Columns.Add("Name", 190);
+        _list.Columns.Add("Now", 190);
+        _list.Columns.Add("Country", 100);
         _list.Columns.Add("Group", 90);
 
         var menu = new ContextMenuStrip();
@@ -152,13 +166,18 @@ internal sealed partial class MainForm : Form, IMessageFilter
         var addToList = menu.Items.Add("Add to My List", null, (_, _) => { if (SelectedChannel is { } c) AddToMyList(c); });
         var trust = menu.Items.Add("Trust this host", null, (_, _) => SetHostChoice(trust: true));
         var block = menu.Items.Add("Block this host", null, (_, _) => SetHostChoice(trust: false));
+        var book = menu.Items.Add("Schedule recording...", null, (_, _) => { if (SelectedChannel is { } c) AddSchedule(c); });
+        var guide = menu.Items.Add("Choose guide channel...", null, (_, _) => ChooseGuideChannel());
         var edit = menu.Items.Add("Edit...", null, (_, _) => EditEntry());
         var remove = menu.Items.Add("Remove from My List", null, (_, _) => RemoveEntry());
         menu.Opening += (_, e) =>
         {
             var own = _mode == Mode.MyList;
-            addToList.Visible = trust.Visible = block.Visible = !own;
+            var account = SelectedChannel is { } selected && XtreamAddress.IsReference(selected.Url);
+            addToList.Visible = !own;
+            trust.Visible = block.Visible = !own && !account;
             edit.Visible = remove.Visible = own;
+            guide.Visible = SelectedChannel is { IsRadio: false };
             e.Cancel = _mode == Mode.Recordings || SelectedChannel is null;
         };
         _list.ContextMenuStrip = menu;
@@ -188,6 +207,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
         _screen.Controls.Add(_video);
         _screen.Controls.Add(_artwork);
         _split.Panel2.Controls.Add(_screen);
+        _split.Panel2.Controls.Add(_guidePanel);
         _split.Panel2.Controls.Add(_transport);
         _statusStrip.Items.AddRange([_status, _recStatus]);
 
@@ -200,7 +220,8 @@ internal sealed partial class MainForm : Form, IMessageFilter
     private void WireEvents()
     {
         _list.RetrieveVirtualItem += (_, e) => e.Item = MakeItem(e.ItemIndex);
-        _list.DoubleClick += (_, _) => PlaySelected();
+        _list.DoubleClick += (_, _) => { if (ShowingSchedules) EditSchedule(); else PlaySelected(); };
+        _list.SelectedIndexChanged += (_, _) => UpdateRecordingStatus();
         _search.TextChanged += (_, _) => { _typing.Stop(); _typing.Start(); };
         _typing.Tick += (_, _) => { _typing.Stop(); if (!RadioSearchMode) ShowList(); };
         _search.KeyDown += async (_, e) => await OnSearchKeyAsync(e);
@@ -228,7 +249,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
         };
         _radioSearch.Click += async (_, _) => { _view.SelectedIndex = 0; await SearchRadioAsync(); };
         _openFolder.Click += (_, _) => OpenRecordingFolder();
-        _delete.Click += async (_, _) => await DeleteRecordingAsync();
+        _delete.Click += async (_, _) => { if (ShowingSchedules) await DeleteScheduleAsync(); else await DeleteRecordingAsync(); };
         _volume.ValueChanged += (_, _) => { _data.Volume = _volume.Value; _playback.Player.Volume = _volume.Value; };
         _playback.StateChanged += state => Post(() => OnPlayerState(state));
         _timer.Tick += (_, _) => OnTick();
@@ -243,12 +264,14 @@ internal sealed partial class MainForm : Form, IMessageFilter
 
     private async Task StartAsync()
     {
-        _split.SplitterDistance = 440;
+        _split.SplitterDistance = 560;
         Application.AddMessageFilter(this);
         _timer.Start();
         SetMode(Mode.Tv);
         await LoadPlaylistsAsync(TimeSpan.MaxValue); // saved copies first, so the list appears at once
         await LoadPlaylistsAsync(TimeSpan.FromHours(Math.Max(1, _config.RefreshHours)));
+        await LoadAccountsAsync();
+        await LoadGuideAsync(GuideRefresh);
     }
 
     // ---------------------------------------------------------------- lists
@@ -262,7 +285,8 @@ internal sealed partial class MainForm : Form, IMessageFilter
         if (!cacheOnly) _status.Text = "Loading playlists...";
         var result = await _playlists.LoadAsync(_config.Playlists, maxAge);
         if (generation != _loadGeneration || _closing) return;
-        _tv = ApplyTrust(result.Channels);
+        _listChannels = result.Channels;
+        ComposeTv();
         ShowList();
         if (!cacheOnly)
             _status.Text = result.Warnings.Count > 0
@@ -277,7 +301,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
         var own = MyChannels.Select(c => c.Url).ToHashSet();
         return channels.Select(c => c with
         {
-            Trust = own.Contains(c.Url) ? TrustLevel.Trusted : c.IsRadio
+            Trust = own.Contains(c.Url) || XtreamAddress.IsReference(c.Url) ? TrustLevel.Trusted : c.IsRadio
                 ? _data.BlockedHosts.Contains(c.Host) ? TrustLevel.Blocked : TrustLevel.Trusted
                 : trust.Evaluate(c.Host),
         }).ToList();
@@ -300,11 +324,29 @@ internal sealed partial class MainForm : Form, IMessageFilter
         _radioCountry.Visible = mode == Mode.Radio;
         _addEntry.Visible = _editEntry.Visible = _removeEntry.Visible = _import.Visible = myList;
         _tag.Visible = _radioSearch.Visible = mode == Mode.Radio;
-        _openFolder.Visible = _delete.Visible = recordings;
-        _list.Columns[1].Text = recordings ? "Size" : "Country";
-        _list.Columns[2].Text = recordings ? "" : mode == Mode.Radio ? "Tags" : "Group";
+        _recordingView.Visible = _delete.Visible = recordings;
+        _openFolder.Visible = recordings && !ShowingSchedules;
+        _addSchedule.Visible = _editSchedule.Visible = ShowingSchedules;
+        SetColumns(mode);
         ShowList();
+        UpdateGuidePanel();
         if (RadioSearchMode && _stations.Count == 0) _ = SearchRadioAsync();
+    }
+
+    private void SetColumns(Mode mode)
+    {
+        (string Text, int Width)[] columns = mode switch
+        {
+            Mode.Recordings when ShowingSchedules => [("Name", 220), ("When", 190), ("Repeat", 60), ("State", 200)],
+            Mode.Recordings => [("Name", 340), ("Size", 100), ("", 0), ("", 0)],
+            Mode.Radio => [("Name", 260), ("", 0), ("Country", 120), ("Tags", 150)],
+            _ => [("Name", 185), ("Now", 180), ("Country", 90), ("Group", 80)],
+        };
+        for (var i = 0; i < columns.Length; i++)
+        {
+            _list.Columns[i].Text = columns[i].Text;
+            _list.Columns[i].Width = LogicalToDeviceUnits(columns[i].Width);
+        }
     }
 
     private void ShowList()
@@ -313,6 +355,16 @@ internal sealed partial class MainForm : Form, IMessageFilter
         bool Matches(string name) => name.Contains(text, StringComparison.CurrentCultureIgnoreCase);
         _list.SelectedIndices.Clear();
         _list.VirtualListSize = 0;
+
+        if (ShowingSchedules)
+        {
+            _shownSchedules = _schedules.Where(s => Matches(s.Channel.Name) || Matches(s.Title))
+                .OrderBy(s => s.State is ScheduleState.Pending or ScheduleState.Recording ? 0 : 1)
+                .ThenBy(s => s.StartUtc).ToList();
+            _files = [];
+            _list.VirtualListSize = _shownSchedules.Count;
+            return;
+        }
 
         if (_mode == Mode.Recordings)
         {
@@ -412,15 +464,17 @@ internal sealed partial class MainForm : Form, IMessageFilter
     private ListViewItem MakeItem(int index)
     {
         // Windows can ask for a row that has just gone; it must still get an item back.
-        if (index >= (_mode == Mode.Recordings ? _files.Count : _shown.Count)) return new ListViewItem(["", "", ""]);
+        if (ShowingSchedules)
+            return index < _shownSchedules.Count ? ScheduleItem(_shownSchedules[index]) : new ListViewItem(["", "", "", ""]);
+        if (index >= (_mode == Mode.Recordings ? _files.Count : _shown.Count)) return new ListViewItem(["", "", "", ""]);
         if (_mode == Mode.Recordings)
         {
             var file = _files[index];
-            return new ListViewItem([Path.GetFileNameWithoutExtension(file.Name), $"{(file.Exists ? file.Length / 1048576.0 : 0):N0} MB", ""]);
+            return new ListViewItem([Path.GetFileNameWithoutExtension(file.Name), $"{(file.Exists ? file.Length / 1048576.0 : 0):N0} MB", "", ""]);
         }
         var channel = _shown[index];
         var star = _data.Favourites.Any(f => f.Url == channel.Url) ? "* " : "";
-        return new ListViewItem([star + channel.Name, Countries.Name(channel.Country), channel.Group]) { ImageIndex = _logos.IndexOf(channel.LogoUrl) };
+        return new ListViewItem([star + channel.Name, NowText(channel), Countries.Name(channel.Country), channel.Group]) { ImageIndex = _logos.IndexOf(channel.LogoUrl) };
     }
 
     private async Task OnSearchKeyAsync(KeyEventArgs e)
@@ -502,14 +556,15 @@ internal sealed partial class MainForm : Form, IMessageFilter
             _ = ShowArtworkAsync(audioOnly ? "" : null);
             return;
         }
-        if (SelectedChannel is not { } channel) return;
+        if (SelectedChannel is not { } channel || Resolve(channel) is not { } playable) return;
         _playing = channel;
         Text = $"{channel.Name} - HomeTuner";
         _status.Text = $"Opening {channel.Name}...";
-        _playback.Play(channel);
+        _playback.Play(playable);
         _ = ShowArtworkAsync(channel.IsRadio ? channel.LogoUrl : null);
         _data.AddRecent(channel);
         SaveData();
+        UpdateGuidePanel();
     }
 
     private void Stop()
@@ -583,6 +638,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
         _fullScreen = on;
         SuspendLayout();
         _topBar.Visible = _transport.Visible = _statusStrip.Visible = !on;
+        _guidePanel.Visible = !on && _mode is Mode.Tv or Mode.MyList;
         _split.Panel1Collapsed = on;
         WindowState = FormWindowState.Normal;
         FormBorderStyle = on ? FormBorderStyle.None : FormBorderStyle.Sizable;
@@ -591,44 +647,12 @@ internal sealed partial class MainForm : Form, IMessageFilter
         if (!on) _list.Focus();
     }
 
-    // ---------------------------------------------------------------- recording
-
-    private async Task ToggleRecordingAsync()
-    {
-        if (_recording.Current is not null)
-        {
-            await _recording.StopAsync();
-            RecordingEnded("Recording saved.");
-            return;
-        }
-        if ((_playing ?? SelectedChannel) is not { } channel)
-        {
-            _status.Text = "Play or select a channel first.";
-            return;
-        }
-        TimeSpan? limit = _minutes.Value > 0 ? TimeSpan.FromMinutes((double)_minutes.Value) : null;
-        if (_recording.Start(channel, RecordingFolder, limit) is { } problem)
-        {
-            MessageBox.Show(this, problem, "Recording", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
-        }
-        _record.Text = "Stop rec";
-        _status.Text = $"Recording {channel.Name}";
-    }
-
-    private void RecordingEnded(string message)
-    {
-        _record.Text = "Record";
-        _recStatus.Text = "";
-        _status.Text = message;
-        if (_mode == Mode.Recordings) ShowList();
-    }
+    // ---------------------------------------------------------------- recordings tab
 
     private void OnTick()
     {
-        if (_recording.Current is null) return;
-        if (_recording.Tick() is { } message) RecordingEnded(message);
-        else _recStatus.Text = $"REC {_recording.Current?.Name} {_recording.Elapsed:hh\\:mm\\:ss}";
+        GuideTick();
+        RecordingTick();
     }
 
     private void OpenRecordingFolder()
@@ -688,6 +712,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
         _stations = [];
         SetMode(_mode);
         await LoadPlaylistsAsync(TimeSpan.FromHours(_config.RefreshHours));
+        await LoadGuideAsync(GuideRefresh);
     }
 
     private void SaveData()
@@ -754,15 +779,34 @@ internal sealed partial class MainForm : Form, IMessageFilter
         if (_readyToClose) return;
         e.Cancel = true;
         if (_closing) return;
-        if (_recording.Current is not null && e.CloseReason == CloseReason.UserClosing
-            && MessageBox.Show(this, "A recording is running. Stop it and close?", "HomeTuner",
-                MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        if (e.CloseReason == CloseReason.UserClosing)
+        {
+            var booked = _schedules.Any(x => x.State is ScheduleState.Pending or ScheduleState.Recording);
+            if (booked && !_quitting)
+            {
+                var answer = MessageBox.Show(this,
+                    "Timed recordings are booked and only happen while HomeTuner runs.\n\n"
+                    + "Yes: keep running in the system tray.\nNo: quit.", "HomeTuner",
+                    MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+                if (answer == DialogResult.Yes) HideToTray();
+                if (answer != DialogResult.No) return;
+            }
+            else if (_recording.Active.Count > 0
+                && MessageBox.Show(this, "A recording is running. Stop it and close?", "HomeTuner",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            {
+                _quitting = false;
+                return;
+            }
+        }
         _closing = true;
         _timer.Stop();
         Application.RemoveMessageFilter(this);
+        _tray.Dispose();
         SaveData();
+        SaveSchedules();
         // Stop off the UI thread, then close again: LibVLC can deadlock if the window waits on it.
-        await Task.WhenAny(Task.WhenAll(_recording.StopAsync(), _playback.StopAsync()), Task.Delay(5000));
+        await Task.WhenAny(Task.WhenAll(_recording.StopAllAsync(), _playback.StopAsync()), Task.Delay(5000));
         _readyToClose = true;
         BeginInvoke(Close);
     }

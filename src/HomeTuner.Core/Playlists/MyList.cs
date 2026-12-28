@@ -1,5 +1,6 @@
 using System.Text;
 using HomeTuner.Core.Models;
+using HomeTuner.Core.Xtream;
 
 namespace HomeTuner.Core.Playlists;
 
@@ -21,7 +22,7 @@ public sealed class MyList
         _path = path;
         if (!File.Exists(path)) return;
         using var reader = new StreamReader(path);
-        AddRange(M3uParser.Parse(reader, keepAdult: true, readRadio: true));
+        AddRange(M3uParser.Parse(reader, keepAdult: true, readRadio: true, allowAccounts: true));
     }
 
     /// <summary>Entries in the order they were added.</summary>
@@ -34,7 +35,7 @@ public sealed class MyList
     /// <returns>True if it was added.</returns>
     public bool Add(Channel channel)
     {
-        if (!M3uParser.IsStreamAddress(channel.Url) || Contains(channel.Url)) return false;
+        if (!IsUsable(channel.Url) || Contains(channel.Url)) return false;
         _items.Add(channel with { Trust = TrustLevel.Trusted });
         return true;
     }
@@ -44,7 +45,7 @@ public sealed class MyList
     public bool Replace(string url, Channel channel)
     {
         var index = _items.FindIndex(c => c.Url == url);
-        if (index < 0 || !M3uParser.IsStreamAddress(channel.Url)) return false;
+        if (index < 0 || !IsUsable(channel.Url)) return false;
         if (channel.Url != url && Contains(channel.Url)) return false;
         _items[index] = channel with { Trust = TrustLevel.Trusted };
         return true;
@@ -83,6 +84,8 @@ public sealed class MyList
         File.WriteAllText(temp, text.ToString());
         File.Move(temp, _path, overwrite: true);
     }
+
+    private static bool IsUsable(string url) => M3uParser.IsStreamAddress(url) || XtreamAddress.IsReference(url);
 
     private int AddRange(IEnumerable<Channel> channels)
     {
