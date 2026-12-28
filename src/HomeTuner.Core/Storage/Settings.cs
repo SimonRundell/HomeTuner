@@ -9,6 +9,10 @@ public sealed class PlaylistSource
     public string Url { get; set; } = "";
     /// <summary>Groups to keep. Empty keeps every group.</summary>
     public List<string> Groups { get; set; } = [];
+    /// <summary>Every channel on this playlist is in English.</summary>
+    public bool English { get; set; }
+    /// <summary>Groups on this playlist whose channels are taken to be in English.</summary>
+    public List<string> EnglishGroups { get; set; } = [];
     /// <summary>Whether the playlist is loaded.</summary>
     public bool Enabled { get; set; } = true;
 }
@@ -18,8 +22,8 @@ public sealed class AppConfig
 {
     /// <summary>Playlists to load.</summary>
     public List<PlaylistSource> Playlists { get; set; } = [];
-    /// <summary>ISO country code for the radio search.</summary>
-    public string RadioCountryCode { get; set; } = "GB";
+    /// <summary>ISO country code for the radio search. Empty searches worldwide.</summary>
+    public string RadioCountryCode { get; set; } = "";
     /// <summary>Folder for recordings. Empty means Videos\HomeTuner.</summary>
     public string RecordingFolder { get; set; } = "";
     /// <summary>Age in hours after which a cached playlist is downloaded again.</summary>
@@ -37,8 +41,12 @@ public sealed class UserData
     public HashSet<string> TrustedHosts { get; set; } = [];
     /// <summary>Hosts the user blocked.</summary>
     public HashSet<string> BlockedHosts { get; set; } = [];
-    /// <summary>Show unverified channels.</summary>
-    public bool ShowUnverified { get; set; }
+    /// <summary>Show English channels and stations only.</summary>
+    public bool EnglishOnly { get; set; } = true;
+    /// <summary>Show only channels on trusted hosts.</summary>
+    public bool TrustedOnly { get; set; }
+    /// <summary>Radio country chosen in the window. Null means the configured one.</summary>
+    public string? RadioCountry { get; set; }
     /// <summary>Volume from 0 to 100.</summary>
     public int Volume { get; set; } = 80;
 

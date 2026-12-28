@@ -30,6 +30,10 @@ public sealed record Channel
     public string Referrer { get; init; } = "";
     /// <summary>Audio codec, known for radio stations only.</summary>
     public string Codec { get; init; } = "";
+    /// <summary>Two letter country code from the playlist or directory, or empty.</summary>
+    public string Country { get; init; } = "";
+    /// <summary>True if a playlist lists the channel as English.</summary>
+    public bool IsEnglish { get; init; }
     /// <summary>True for radio stations.</summary>
     public bool IsRadio { get; init; }
     /// <summary>Trust level of the stream host.</summary>

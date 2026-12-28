@@ -17,8 +17,11 @@ public static partial class M3uParser
 
     /// <summary>Parses playlist text.</summary>
     /// <param name="reader">Source of the playlist.</param>
-    /// <returns>Channels in playlist order, without adult entries.</returns>
-    public static List<Channel> Parse(TextReader reader)
+    /// <param name="keepAdult">Keep adult entries. Only for the user's own list.</param>
+    /// <param name="readRadio">Honour radio="true". Never set this for a public playlist,
+    /// because radio stations bypass the trust filter.</param>
+    /// <returns>Channels in playlist order.</returns>
+    public static List<Channel> Parse(TextReader reader, bool keepAdult = false, bool readRadio = false)
     {
         var result = new List<Channel>();
         Channel? pending = null;
@@ -27,7 +30,7 @@ public static partial class M3uParser
             var line = raw.Trim();
             if (line.StartsWith("#EXTINF", StringComparison.OrdinalIgnoreCase))
             {
-                pending = ParseInfo(line);
+                pending = ParseInfo(line, readRadio);
             }
             else if (line.StartsWith("#EXTVLCOPT:", StringComparison.OrdinalIgnoreCase) && pending is not null)
             {
@@ -44,8 +47,7 @@ public static partial class M3uParser
             }
             else if (line.Length > 0 && line[0] != '#' && pending is not null)
             {
-                if (Uri.TryCreate(line, UriKind.Absolute, out var uri)
-                    && AllowedSchemes.Contains(uri.Scheme) && !IsAdult(pending))
+                if (IsStreamAddress(line) && (keepAdult || !IsAdult(pending)))
                 {
                     result.Add(pending with { Url = line });
                 }
@@ -55,7 +57,11 @@ public static partial class M3uParser
         return result;
     }
 
-    private static Channel ParseInfo(string line)
+    /// <summary>True for an absolute address the player is allowed to open.</summary>
+    public static bool IsStreamAddress(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && AllowedSchemes.Contains(uri.Scheme);
+
+    private static Channel ParseInfo(string line, bool readRadio)
     {
         var attributes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var end = 0;
@@ -77,9 +83,28 @@ public static partial class M3uParser
             Group = Get("group-title"),
             LogoUrl = Get("tvg-logo"),
             TvgId = Get("tvg-id"),
+            Country = CountryOf(Get("tvg-id"), Get("tvg-country")),
             UserAgent = Get("http-user-agent"),
             Referrer = Get("http-referrer"),
+            Codec = Get("codec"),
+            IsRadio = readRadio && Get("radio").Equals("true", StringComparison.OrdinalIgnoreCase),
         };
+    }
+
+    /// <summary>A tvg-id without its feed suffix, so that "A.uk@SD" matches "A.uk".</summary>
+    public static string BaseId(string tvgId) => tvgId.Split('@')[0];
+
+    /// <summary>True if a tvg-id names no feed, or only a picture quality.</summary>
+    public static bool IsMainFeed(string tvgId) =>
+        tvgId.Split('@') is [_] or [_, "SD" or "HD" or "FHD" or "4K" or ""];
+
+    // tvg-id ends in the country, as in "BBCOne.uk@SD"; some lists give tvg-country instead.
+    private static string CountryOf(string tvgId, string tvgCountry)
+    {
+        var id = BaseId(tvgId);
+        var dot = id.LastIndexOf('.');
+        var code = dot < 0 ? "" : Countries.Code(id[(dot + 1)..]);
+        return code.Length > 0 ? code : Countries.Code(tvgCountry);
     }
 
     private static bool IsAdult(Channel channel) =>

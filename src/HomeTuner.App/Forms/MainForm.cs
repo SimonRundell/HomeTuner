@@ -14,9 +14,9 @@ using Microsoft.VisualBasic.FileIO;
 namespace HomeTuner.App.Forms;
 
 /// <summary>The application window.</summary>
-internal sealed class MainForm : Form, IMessageFilter
+internal sealed partial class MainForm : Form, IMessageFilter
 {
-    private enum Mode { Tv, Radio, Recordings }
+    private enum Mode { Tv, Radio, MyList, Recordings }
 
     private const int WmLeftDoubleClick = 0x0203, WmMouseWheel = 0x020A;
     private static readonly string[] RecordingExtensions = [".ts", ".mp3", ".aac", ".ogg"];
@@ -39,7 +39,7 @@ internal sealed class MainForm : Form, IMessageFilter
     private List<FileInfo> _files = [];
     private Mode _mode = Mode.Tv;
     private Channel? _playing;
-    private int _loadGeneration, _searchGeneration;
+    private int _loadGeneration, _searchGeneration, _artGeneration;
     private bool _fullScreen, _closing, _readyToClose, _fillingGroups;
 
     private readonly SplitContainer _split = new() { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1 };
@@ -49,6 +49,8 @@ internal sealed class MainForm : Form, IMessageFilter
     private readonly ToolStripStatusLabel _status = new() { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
     private readonly ToolStripStatusLabel _recStatus = new() { ForeColor = Color.Red };
     private readonly VideoView _video = new() { Dock = DockStyle.Fill, BackColor = Color.Black };
+    private readonly ArtworkView _artwork = new() { Dock = DockStyle.Fill, Visible = false };
+    private readonly Panel _screen = new() { Dock = DockStyle.Fill, BackColor = Color.Black };
     private readonly ListView _list = new()
     {
         Dock = DockStyle.Fill, View = View.Details, VirtualMode = true, FullRowSelect = true,
@@ -58,7 +60,10 @@ internal sealed class MainForm : Form, IMessageFilter
     private readonly TextBox _search = new() { Width = 260, PlaceholderText = "Search (Ctrl+F)" };
     private readonly ComboBox _view = new() { Width = 130, DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly ComboBox _group = new() { Width = 170, DropDownStyle = ComboBoxStyle.DropDownList };
-    private readonly CheckBox _unverified = new() { Text = "Show unverified", AutoSize = true };
+    private readonly CheckBox _english = new() { Text = "English", AutoSize = true };
+    private readonly CheckBox _trustedOnly = new() { Text = "Trusted only", AutoSize = true };
+    private readonly ComboBox _country = new() { Width = 170, DropDownStyle = ComboBoxStyle.DropDownList };
+    private readonly ComboBox _radioCountry = new() { Width = 150, DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly TextBox _tag = new() { Width = 110, PlaceholderText = "Tag, e.g. jazz" };
     private readonly Button _radioSearch = Button("Find stations");
     private readonly Button _openFolder = Button("Open folder");
@@ -72,6 +77,7 @@ internal sealed class MainForm : Form, IMessageFilter
     public MainForm()
     {
         Text = "HomeTuner";
+        Icon = AppIcon.Window;
         ClientSize = new Size(1180, 700);
         MinimumSize = new Size(900, 560);
         StartPosition = FormStartPosition.CenterScreen;
@@ -95,6 +101,8 @@ internal sealed class MainForm : Form, IMessageFilter
 
         BuildLayout();
         WireEvents();
+        WireMyList();
+        LoadMyList();
     }
 
     private string DataPath => Path.Combine(_dataFolder, "userdata.json");
@@ -111,7 +119,7 @@ internal sealed class MainForm : Form, IMessageFilter
         {
             var tab = new RadioButton
             {
-                Text = mode == Mode.Tv ? "TV" : mode.ToString(), Appearance = Appearance.Button,
+                Text = mode switch { Mode.Tv => "TV", Mode.MyList => "My List", _ => mode.ToString() }, Appearance = Appearance.Button,
                 AutoSize = true, Checked = mode == Mode.Tv, TextAlign = ContentAlignment.MiddleCenter,
             };
             tab.CheckedChanged += (_, _) => { if (tab.Checked) SetMode(mode); };
@@ -125,21 +133,34 @@ internal sealed class MainForm : Form, IMessageFilter
 
         _view.Items.AddRange(["All", "Favourites", "Recent"]);
         _view.SelectedIndex = 0;
-        _unverified.Checked = _data.ShowUnverified;
+        _english.Checked = _data.EnglishOnly;
+        _trustedOnly.Checked = _data.TrustedOnly;
+        FillRadioCountries();
         var filters = Bar(DockStyle.Top);
-        filters.Controls.AddRange([_view, _group, _unverified, _tag, _radioSearch, _openFolder, _delete]);
+        filters.Controls.AddRange([_view, _country, _group, _english, _trustedOnly, _radioCountry, _tag, _radioSearch,
+            _addEntry, _editEntry, _removeEntry, _import, _openFolder, _delete]);
         filters.WrapContents = true;
 
         _list.SmallImageList = _images;
-        _list.Columns.Add("Name", 230);
-        _list.Columns.Add("Group", 110);
+        _list.Columns.Add("Name", 200);
+        _list.Columns.Add("Country", 110);
+        _list.Columns.Add("Group", 90);
 
         var menu = new ContextMenuStrip();
         menu.Items.Add("Play", null, (_, _) => PlaySelected());
         menu.Items.Add("Add or remove favourite", null, (_, _) => ToggleFavourite());
-        menu.Items.Add("Trust this host", null, (_, _) => SetHostChoice(trust: true));
-        menu.Items.Add("Block this host", null, (_, _) => SetHostChoice(trust: false));
-        menu.Opening += (_, e) => e.Cancel = _mode == Mode.Recordings || SelectedChannel is null;
+        var addToList = menu.Items.Add("Add to My List", null, (_, _) => { if (SelectedChannel is { } c) AddToMyList(c); });
+        var trust = menu.Items.Add("Trust this host", null, (_, _) => SetHostChoice(trust: true));
+        var block = menu.Items.Add("Block this host", null, (_, _) => SetHostChoice(trust: false));
+        var edit = menu.Items.Add("Edit...", null, (_, _) => EditEntry());
+        var remove = menu.Items.Add("Remove from My List", null, (_, _) => RemoveEntry());
+        menu.Opening += (_, e) =>
+        {
+            var own = _mode == Mode.MyList;
+            addToList.Visible = trust.Visible = block.Visible = !own;
+            edit.Visible = remove.Visible = own;
+            e.Cancel = _mode == Mode.Recordings || SelectedChannel is null;
+        };
         _list.ContextMenuStrip = menu;
 
         var play = Button("Play");
@@ -164,7 +185,9 @@ internal sealed class MainForm : Form, IMessageFilter
 
         _split.Panel1.Controls.Add(_list);
         _split.Panel1.Controls.Add(filters);
-        _split.Panel2.Controls.Add(_video);
+        _screen.Controls.Add(_video);
+        _screen.Controls.Add(_artwork);
+        _split.Panel2.Controls.Add(_screen);
         _split.Panel2.Controls.Add(_transport);
         _statusStrip.Items.AddRange([_status, _recStatus]);
 
@@ -188,7 +211,21 @@ internal sealed class MainForm : Form, IMessageFilter
             if (RadioSearchMode && _stations.Count == 0) await SearchRadioAsync();
         };
         _group.SelectedIndexChanged += (_, _) => { if (!_fillingGroups) ShowList(); };
-        _unverified.CheckedChanged += (_, _) => { _data.ShowUnverified = _unverified.Checked; ShowList(); };
+        _country.SelectedIndexChanged += (_, _) => { if (!_fillingGroups) ShowList(); };
+        _trustedOnly.CheckedChanged += (_, _) => { _data.TrustedOnly = _trustedOnly.Checked; ShowList(); };
+        _english.CheckedChanged += async (_, _) =>
+        {
+            _data.EnglishOnly = _english.Checked;
+            _stations = []; // the radio search depends on it too
+            ShowList();
+            if (RadioSearchMode) await SearchRadioAsync();
+        };
+        _radioCountry.SelectionChangeCommitted += async (_, _) =>
+        {
+            _data.RadioCountry = ((CountryItem)_radioCountry.SelectedItem!).Code;
+            _view.SelectedIndex = 0;
+            await SearchRadioAsync();
+        };
         _radioSearch.Click += async (_, _) => { _view.SelectedIndex = 0; await SearchRadioAsync(); };
         _openFolder.Click += (_, _) => OpenRecordingFolder();
         _delete.Click += async (_, _) => await DeleteRecordingAsync();
@@ -206,7 +243,7 @@ internal sealed class MainForm : Form, IMessageFilter
 
     private async Task StartAsync()
     {
-        _split.SplitterDistance = 380;
+        _split.SplitterDistance = 440;
         Application.AddMessageFilter(this);
         _timer.Start();
         SetMode(Mode.Tv);
@@ -237,9 +274,10 @@ internal sealed class MainForm : Form, IMessageFilter
     {
         var trust = new TrustEvaluator(_trustPatterns, _data.TrustedHosts, _data.BlockedHosts);
         // Radio stations come from thousands of hosts, so only the user's blocks apply to them.
+        var own = MyChannels.Select(c => c.Url).ToHashSet();
         return channels.Select(c => c with
         {
-            Trust = c.IsRadio
+            Trust = own.Contains(c.Url) ? TrustLevel.Trusted : c.IsRadio
                 ? _data.BlockedHosts.Contains(c.Host) ? TrustLevel.Blocked : TrustLevel.Trusted
                 : trust.Evaluate(c.Host),
         }).ToList();
@@ -253,11 +291,18 @@ internal sealed class MainForm : Form, IMessageFilter
         _mode = mode;
         var tv = mode == Mode.Tv;
         var recordings = mode == Mode.Recordings;
-        _view.Visible = !recordings;
-        _group.Visible = _unverified.Visible = tv;
+        var myList = mode == Mode.MyList;
+        _view.Visible = tv || mode == Mode.Radio;
+        _addEntry.Enabled = _import.Enabled = _myList is not null;
+        _country.Visible = _group.Visible = tv || myList;
+        _trustedOnly.Visible = tv;
+        _english.Visible = tv || mode == Mode.Radio;
+        _radioCountry.Visible = mode == Mode.Radio;
+        _addEntry.Visible = _editEntry.Visible = _removeEntry.Visible = _import.Visible = myList;
         _tag.Visible = _radioSearch.Visible = mode == Mode.Radio;
         _openFolder.Visible = _delete.Visible = recordings;
-        _list.Columns[1].Text = recordings ? "Size" : mode == Mode.Radio ? "Tags" : "Group";
+        _list.Columns[1].Text = recordings ? "Size" : "Country";
+        _list.Columns[2].Text = recordings ? "" : mode == Mode.Radio ? "Tags" : "Group";
         ShowList();
         if (RadioSearchMode && _stations.Count == 0) _ = SearchRadioAsync();
     }
@@ -281,17 +326,27 @@ internal sealed class MainForm : Form, IMessageFilter
         }
 
         var radio = _mode == Mode.Radio;
-        IEnumerable<Channel> items = _view.SelectedIndex switch
+        var own = _mode == Mode.MyList;
+        IEnumerable<Channel> items = own ? MyChannels : _view.SelectedIndex switch
         {
             1 => ApplyTrust(_data.Favourites.Where(c => c.IsRadio == radio)),
             2 => ApplyTrust(_data.Recent.Where(c => c.IsRadio == radio)),
             _ => radio ? _stations : _tv,
         };
-        items = items.Where(c => c.Trust != TrustLevel.Blocked);
-        if (!radio && _view.SelectedIndex == 0)
+        // The user's own list is shown whole, whatever the trust filter says.
+        if (!own) items = items.Where(c => !_data.BlockedHosts.Contains(c.Host));
+        var allTv = _mode == Mode.Tv && _view.SelectedIndex == 0;
+        if (allTv && _data.TrustedOnly) items = items.Where(c => c.Trust == TrustLevel.Trusted);
+        if (allTv && _data.EnglishOnly) items = items.Where(c => c.IsEnglish);
+        if (allTv || own)
         {
-            if (!_data.ShowUnverified) items = items.Where(c => c.Trust == TrustLevel.Trusted);
             items = items.ToList();
+            FillCountries(items);
+            if (_country.SelectedIndex > 0)
+            {
+                var code = ((CountryItem)_country.SelectedItem!).Code;
+                items = items.Where(c => c.Country == code).ToList();
+            }
             FillGroups(items);
             if (_group.SelectedIndex > 0)
             {
@@ -303,6 +358,40 @@ internal sealed class MainForm : Form, IMessageFilter
         _shown = items.ToList();
         _list.VirtualListSize = _shown.Count;
         _list.Invalidate();
+    }
+
+    private sealed record CountryItem(string Code, string Name)
+    {
+        public override string ToString() => Name;
+    }
+
+    private void FillCountries(IEnumerable<Channel> channels)
+    {
+        var selected = _country.SelectedItem as CountryItem;
+        var items = channels.Select(c => c.Country).Where(c => c.Length > 0).Distinct()
+            .Select(c => new CountryItem(c, Countries.Name(c))).OrderBy(i => i.Name).ToList();
+        items.Insert(0, new CountryItem("", "All countries"));
+        _fillingGroups = true;
+        _country.BeginUpdate();
+        _country.Items.Clear();
+        _country.Items.AddRange([.. items]);
+        _country.SelectedIndex = Math.Max(0, items.FindIndex(i => i.Code == selected?.Code));
+        _country.EndUpdate();
+        _fillingGroups = false;
+    }
+
+    private string RadioCountry => _data.RadioCountry ?? _config.RadioCountryCode;
+
+    private void FillRadioCountries()
+    {
+        string[] codes = ["GB", "US", "CA", "AU", "NZ", "IE", "ZA", "IN", "FR", "DE", "ES", "IT", "NL"];
+        var current = RadioCountry.ToUpperInvariant();
+        var items = codes.Append(current).Where(c => c.Length > 0).Distinct()
+            .Select(c => new CountryItem(c, Countries.Name(c))).ToList();
+        items.Insert(0, new CountryItem("", "Worldwide"));
+        _radioCountry.Items.Clear();
+        _radioCountry.Items.AddRange([.. items]);
+        _radioCountry.SelectedIndex = Math.Max(0, items.FindIndex(i => i.Code == current));
     }
 
     private void FillGroups(IEnumerable<Channel> channels)
@@ -323,16 +412,15 @@ internal sealed class MainForm : Form, IMessageFilter
     private ListViewItem MakeItem(int index)
     {
         // Windows can ask for a row that has just gone; it must still get an item back.
-        if (index >= (_mode == Mode.Recordings ? _files.Count : _shown.Count)) return new ListViewItem(["", ""]);
+        if (index >= (_mode == Mode.Recordings ? _files.Count : _shown.Count)) return new ListViewItem(["", "", ""]);
         if (_mode == Mode.Recordings)
         {
             var file = _files[index];
-            return new ListViewItem([Path.GetFileNameWithoutExtension(file.Name), $"{(file.Exists ? file.Length / 1048576.0 : 0):N0} MB"]);
+            return new ListViewItem([Path.GetFileNameWithoutExtension(file.Name), $"{(file.Exists ? file.Length / 1048576.0 : 0):N0} MB", ""]);
         }
         var channel = _shown[index];
         var star = _data.Favourites.Any(f => f.Url == channel.Url) ? "* " : "";
-        var note = channel.Trust == TrustLevel.Unverified ? " (unverified)" : "";
-        return new ListViewItem([star + channel.Name + note, channel.Group]) { ImageIndex = _logos.IndexOf(channel.LogoUrl) };
+        return new ListViewItem([star + channel.Name, Countries.Name(channel.Country), channel.Group]) { ImageIndex = _logos.IndexOf(channel.LogoUrl) };
     }
 
     private async Task OnSearchKeyAsync(KeyEventArgs e)
@@ -349,7 +437,8 @@ internal sealed class MainForm : Form, IMessageFilter
         _status.Text = "Searching for stations...";
         try
         {
-            var found = await _radio.SearchAsync(_config.RadioCountryCode, _search.Text, _tag.Text);
+            var found = await _radio.SearchAsync(
+                RadioCountry, _search.Text, _tag.Text, _data.EnglishOnly ? "english" : "");
             if (generation != _searchGeneration || _closing) return;
             _stations = ApplyTrust(found);
             _status.Text = $"{_stations.Count} stations found.";
@@ -409,6 +498,8 @@ internal sealed class MainForm : Form, IMessageFilter
             _playing = null;
             Text = $"{_files[SelectedIndex].Name} - HomeTuner";
             _playback.PlayFile(_files[SelectedIndex].FullName);
+            var audioOnly = _files[SelectedIndex].Extension.ToLowerInvariant() is not ".ts";
+            _ = ShowArtworkAsync(audioOnly ? "" : null);
             return;
         }
         if (SelectedChannel is not { } channel) return;
@@ -416,6 +507,7 @@ internal sealed class MainForm : Form, IMessageFilter
         Text = $"{channel.Name} - HomeTuner";
         _status.Text = $"Opening {channel.Name}...";
         _playback.Play(channel);
+        _ = ShowArtworkAsync(channel.IsRadio ? channel.LogoUrl : null);
         _data.AddRecent(channel);
         SaveData();
     }
@@ -426,6 +518,27 @@ internal sealed class MainForm : Form, IMessageFilter
         Text = "HomeTuner";
         _status.Text = "Stopped.";
         _ = _playback.StopAsync();
+        _ = ShowArtworkAsync(null);
+    }
+
+    /// <summary>Swaps the video for a picture while a sound-only stream plays.</summary>
+    /// <param name="logoUrl">Station icon address, empty for the program icon, or null to show video.</param>
+    private async Task ShowArtworkAsync(string? logoUrl)
+    {
+        var generation = ++_artGeneration;
+        if (logoUrl is null)
+        {
+            _video.Visible = true;
+            _artwork.Visible = false;
+            return;
+        }
+        _artwork.SetImage(AppIcon.LargeImage()); // shown at once, and kept if the station has no usable icon
+        _artwork.Visible = true;
+        _video.Visible = false;
+        var picture = await _logos.TryFetchAsync(logoUrl);
+        if (picture is null) return;
+        if (generation == _artGeneration && !_closing) _artwork.SetImage(picture);
+        else picture.Dispose();
     }
 
     private void OnPlayerState(VLCState state)
@@ -570,6 +683,8 @@ internal sealed class MainForm : Form, IMessageFilter
         {
             MessageBox.Show(this, "Settings could not be saved: " + ex.Message, "HomeTuner");
         }
+        _data.RadioCountry = null; // the saved setting wins again
+        FillRadioCountries();
         _stations = [];
         SetMode(_mode);
         await LoadPlaylistsAsync(TimeSpan.FromHours(_config.RefreshHours));
@@ -607,6 +722,7 @@ internal sealed class MainForm : Form, IMessageFilter
         switch (keyData)
         {
             case Keys.Enter when inList: PlaySelected(); return true;
+            case Keys.Delete when inList && _mode == Mode.MyList: RemoveEntry(); return true;
             case Keys.Space when _fullScreen || focused is not ButtonBase:
                 if (_playback.IsActive) Stop(); else PlaySelected();
                 return true;
@@ -626,7 +742,7 @@ internal sealed class MainForm : Form, IMessageFilter
     public bool PreFilterMessage(ref Message m)
     {
         if (m.Msg is not (WmMouseWheel or WmLeftDoubleClick) || ActiveForm != this
-            || !_video.RectangleToScreen(_video.ClientRectangle).Contains(Cursor.Position))
+            || !_screen.RectangleToScreen(_screen.ClientRectangle).Contains(Cursor.Position))
             return false;
         if (m.Msg == WmLeftDoubleClick) SetFullScreen(!_fullScreen);
         else ChangeVolume((short)(m.WParam.ToInt64() >> 16) > 0 ? 5 : -5);

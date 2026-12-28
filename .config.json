@@ -1,9 +1,16 @@
 {
   "playlists": [
-    { "name": "Free-TV", "url": "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8", "groups": ["UK"], "enabled": true },
-    { "name": "iptv-org UK", "url": "https://iptv-org.github.io/iptv/countries/uk.m3u", "groups": [], "enabled": true }
+    {
+      "name": "Free-TV",
+      "url": "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8",
+      "groups": [],
+      "englishGroups": ["UK", "USA", "Australia", "Ireland", "New Zealand", "Documentaries (EN)", "Music (EN)"],
+      "enabled": true
+    },
+    { "name": "iptv-org English", "url": "https://iptv-org.github.io/iptv/languages/eng.m3u", "groups": [], "english": true, "enabled": true },
+    { "name": "iptv-org UK", "url": "https://iptv-org.github.io/iptv/countries/uk.m3u", "groups": [], "english": true, "enabled": true }
   ],
-  "radioCountryCode": "GB",
+  "radioCountryCode": "",
   "recordingFolder": "",
   "refreshHours": 24
 }

@@ -7,6 +7,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>HomeTuner</AssemblyName>
+    <ApplicationIcon>..\..\HomeTuner.ico</ApplicationIcon>
     <RootNamespace>HomeTuner.App</RootNamespace>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <VlcWindowsX86Enabled>false</VlcWindowsX86Enabled>
@@ -18,6 +19,7 @@
     <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.24" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="..\..\HomeTuner.ico" LogicalName="HomeTuner.ico" />
     <None Include="..\..\.config.json" Link=".config.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\trusted-hosts.json" Link="trusted-hosts.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

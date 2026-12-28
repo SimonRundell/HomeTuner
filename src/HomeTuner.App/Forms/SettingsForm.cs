@@ -20,6 +20,7 @@ internal sealed class SettingsForm : Form
     public SettingsForm(AppConfig config)
     {
         Text = "Settings";
+        Icon = AppIcon.Window;
         Size = new Size(760, 460);
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = false;
@@ -29,7 +30,7 @@ internal sealed class SettingsForm : Form
         _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Address or file", FillWeight = 52 });
         _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Groups", ToolTipText = "Comma separated. Empty keeps all.", FillWeight = 20 });
         foreach (var p in config.Playlists)
-            _grid.Rows.Add(p.Enabled, p.Name, p.Url, string.Join(", ", p.Groups));
+            _grid.Rows[_grid.Rows.Add(p.Enabled, p.Name, p.Url, string.Join(", ", p.Groups))].Tag = p;
         _grid.DefaultValuesNeeded += (_, e) => e.Row.Cells[0].Value = true;
 
         _folder.Text = config.RecordingFolder;
@@ -83,6 +84,9 @@ internal sealed class SettingsForm : Form
             .Where(r => !r.IsNewRow && Cell(r, 2).Length > 0)
             .Select(r => new PlaylistSource
             {
+                // Language settings have no column, so carry them over.
+                English = (r.Tag as PlaylistSource)?.English ?? false,
+                EnglishGroups = (r.Tag as PlaylistSource)?.EnglishGroups ?? [],
                 Enabled = r.Cells[0].Value is true,
                 Name = Cell(r, 1),
                 Url = Cell(r, 2).Trim('"'),

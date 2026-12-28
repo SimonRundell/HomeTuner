@@ -27,7 +27,8 @@ public sealed class PlaylistService(HttpClient http, string cacheFolder)
     {
         var channels = new List<Channel>();
         var warnings = new List<string>();
-        var seen = new HashSet<string>();
+        var englishUrls = new HashSet<string>();
+        var englishIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var source in sources.Where(s => s.Enabled).ToList())
         {
             try
@@ -38,7 +39,14 @@ public sealed class PlaylistService(HttpClient http, string cacheFolder)
                 foreach (var channel in M3uParser.Parse(new StringReader(text)))
                 {
                     if (groups.Count > 0 && !groups.Contains(channel.Group)) continue;
-                    if (seen.Add(channel.Url)) channels.Add(channel);
+                    if (source.English || source.EnglishGroups.Contains(channel.Group, StringComparer.OrdinalIgnoreCase))
+                    {
+                        englishUrls.Add(channel.Url);
+                        // A named feed such as "@English" says nothing about the channel's other feeds.
+                        if (channel.TvgId.Length > 0 && M3uParser.IsMainFeed(channel.TvgId))
+                            englishIds.Add(M3uParser.BaseId(channel.TvgId));
+                    }
+                    channels.Add(channel);
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or HttpRequestException
@@ -47,7 +55,13 @@ public sealed class PlaylistService(HttpClient http, string cacheFolder)
                 warnings.Add($"{source.Name}: {ex.Message}");
             }
         }
-        return new PlaylistResult(channels, warnings);
+        // Marked after every list is read, so an earlier copy gains what a later list says.
+        var unique = channels.DistinctBy(c => c.Url)
+            .Select(c => c with
+            {
+                IsEnglish = englishUrls.Contains(c.Url) || englishIds.Contains(M3uParser.BaseId(c.TvgId)),
+            }).ToList();
+        return new PlaylistResult(unique, warnings);
     }
 
     private async Task<string?> ReadAsync(

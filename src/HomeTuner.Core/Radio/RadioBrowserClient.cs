@@ -1,8 +1,6 @@
-using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using HomeTuner.Core.Models;
-using HomeTuner.Core.Trust;
 
 namespace HomeTuner.Core.Radio;
 
@@ -20,7 +18,8 @@ public sealed class RadioBrowserClient(HttpClient http)
         [property: JsonPropertyName("url_resolved")] string? Url,
         [property: JsonPropertyName("favicon")] string? Favicon,
         [property: JsonPropertyName("tags")] string? Tags,
-        [property: JsonPropertyName("codec")] string? Codec);
+        [property: JsonPropertyName("codec")] string? Codec,
+        [property: JsonPropertyName("countrycode")] string? CountryCode);
 
     /// <summary>Finds working stations, most popular first.</summary>
     /// <param name="countryCode">ISO country code, or empty for all countries.</param>
@@ -28,12 +27,18 @@ public sealed class RadioBrowserClient(HttpClient http)
     /// <param name="tag">Part of a tag such as "jazz".</param>
     /// <param name="cancel">Cancels the search.</param>
     public async Task<List<Channel>> SearchAsync(
-        string countryCode, string name, string tag, CancellationToken cancel = default)
+        string countryCode, string name, string tag, string language = "", CancellationToken cancel = default)
     {
         var server = _server ??= await FindServerAsync(cancel).ConfigureAwait(false);
-        var url = $"https://{server}/json/stations/search?hidebroken=true&order=clickcount&reverse=true&limit=300"
-            + $"&countrycode={Uri.EscapeDataString(countryCode.Trim().ToUpperInvariant())}"
-            + $"&name={Uri.EscapeDataString(name.Trim())}&tag={Uri.EscapeDataString(tag.Trim())}";
+        var url = $"https://{server}/json/stations/search?hidebroken=true&order=clickcount&reverse=true&limit=300";
+        // Empty values are left out: "countrycode=" finds only stations that have no country.
+        (string Key, string Value)[] filters =
+        [
+            ("countrycode", countryCode.Trim().ToUpperInvariant()), ("name", name.Trim()),
+            ("tag", tag.Trim()), ("language", language),
+        ];
+        foreach (var (key, value) in filters)
+            if (value.Length > 0) url += $"&{key}={Uri.EscapeDataString(value)}";
         try
         {
             return Parse(await http.GetStringAsync(url, cancel).ConfigureAwait(false));
@@ -45,17 +50,15 @@ public sealed class RadioBrowserClient(HttpClient http)
         }
     }
 
-    /// <summary>Turns a search response into channels, dropping stations on bare public IP addresses.</summary>
+    /// <summary>Turns a search response into channels, keeping web addresses only.</summary>
     public static List<Channel> Parse(string json)
     {
-        var trust = new TrustEvaluator([], new HashSet<string>(), new HashSet<string>());
         var result = new List<Channel>();
         var seen = new HashSet<string>();
         foreach (var s in JsonSerializer.Deserialize<List<StationDto>>(json) ?? [])
         {
             if (!Uri.TryCreate(s.Url, UriKind.Absolute, out var uri)
                 || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
-                || (IPAddress.TryParse(uri.Host.Trim('[', ']'), out _) && trust.Evaluate(uri.Host) == TrustLevel.Blocked)
                 || !seen.Add(s.Url!))
                 continue;
             result.Add(new Channel
@@ -66,6 +69,7 @@ public sealed class RadioBrowserClient(HttpClient http)
                 LogoUrl = s.Favicon ?? "",
                 Codec = s.Codec ?? "",
                 IsRadio = true,
+                Country = Countries.Code(s.CountryCode ?? ""),
                 Trust = TrustLevel.Trusted,
             });
         }
