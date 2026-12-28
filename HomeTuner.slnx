@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/HomeTuner.App/HomeTuner.App.csproj" />
+    <Project Path="src/HomeTuner.Core/HomeTuner.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/HomeTuner.Core.Tests/HomeTuner.Core.Tests.csproj" />
+  </Folder>
+</Solution>

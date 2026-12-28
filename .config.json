@@ -1,0 +1,9 @@
+{
+  "playlists": [
+    { "name": "Free-TV", "url": "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8", "groups": ["UK"], "enabled": true },
+    { "name": "iptv-org UK", "url": "https://iptv-org.github.io/iptv/countries/uk.m3u", "groups": [], "enabled": true }
+  ],
+  "radioCountryCode": "GB",
+  "recordingFolder": "",
+  "refreshHours": 24
+}

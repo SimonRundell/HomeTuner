@@ -1,0 +1,23 @@
+[
+  "*.bbci.co.uk",
+  "vs-hls-pushb-uk-live.akamaized.net",
+  "vs-hls-push-uk-live.akamaized.net",
+  "vs-hls-push-ww-live.akamaized.net",
+  "vs-cmaf-pushb-uk-live.akamaized.net",
+  "vs-cmaf-pushb-ww-live.akamaized.net",
+  "ve-cmaf-push-uk-live.akamaized.net",
+  "*.s4c-cdn.co.uk",
+  "csm-e-stv-eb.tls1.yospace.com",
+  "linear021-gb-hls1-prd-ak.cdn.skycdp.com",
+  "live-gbnews.simplestreamcdn.com",
+  "live-blaze-ssai.simplestreamcdn.com",
+  "live-tbn-ssai.simplestreamcdn.com",
+  "live.blaze.tv",
+  "*.amagi.tv",
+  "*.wurl.com",
+  "*.wurl.tv",
+  "bloomberg.com",
+  "master.nhkworld.jp",
+  "qvcuk-live.akamaized.net",
+  "lo3.gemporia.com"
+]
