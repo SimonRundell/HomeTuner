@@ -13,8 +13,10 @@ dotnet run --project src/HomeTuner.App
 The first build downloads the packages, including LibVLC. To make a copy you can run from anywhere:
 
 ```
-dotnet publish src/HomeTuner.App -c Release -r win-x64 --self-contained -o publish
+publish.cmd
 ```
+
+That makes `publish\HomeTuner.exe`, a single file holding the program, .NET 10 and the VLC libraries. Nothing else needs installing. The first start of each new build is slower while it unpacks to a temporary folder.
 
 Tests: `dotnet test`
 
@@ -53,7 +55,7 @@ Tests: `dotnet test`
 | `trusted-hosts.json` | Hosts shown by default |
 | `%LOCALAPPDATA%\HomeTuner` | Favourites, history, My List (`mylist.m3u`), your host choices, cached playlists and guides, timed recordings (`schedules.json`), accounts (`accounts.dat`) |
 
-The program reads `.config.json` and `trusted-hosts.json` from beside `HomeTuner.exe`. The build copies them there, and **Settings** saves to that copy, so a later change to the one in this folder replaces it.
+The program reads `.config.json` and `trusted-hosts.json` from beside `HomeTuner.exe` if they are there, and otherwise uses the copies built into it. **Settings** saves a `.config.json` beside the program. With `dotnet run` the build copies both there, so a later change to the one in this folder replaces it.
 
 ## Please note
 

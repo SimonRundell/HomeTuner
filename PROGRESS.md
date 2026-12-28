@@ -1,5 +1,10 @@
 # Progress
 
+## 0.6.1 (28 December 2026)
+
+* Single-file publish (`publish.cmd`). Settings and trusted hosts are read from beside the .exe, with built-in defaults.
+* Checked: the single .exe starts under Wine with no other files beside it. Not checked on real Windows.
+
 ## 0.4.0 to 0.6.0 (28 December 2026)
 
 All of DESIGN-v2.md, built in one go and committed as separate versions. See "Versions" in README.md.

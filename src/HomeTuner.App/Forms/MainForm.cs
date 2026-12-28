@@ -23,7 +23,7 @@ internal sealed partial class MainForm : Form, IMessageFilter
     private const int WmLeftDoubleClick = 0x0203, WmMouseWheel = 0x020A;
     private static readonly string[] RecordingExtensions = [".ts", ".mp3", ".aac", ".ogg"];
 
-    private readonly string _configPath = Path.Combine(AppContext.BaseDirectory, ".config.json");
+    private readonly string _configPath = BesideProgram(".config.json");
     private readonly string _dataFolder = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HomeTuner");
     private readonly AppConfig _config;
@@ -84,9 +84,9 @@ internal sealed partial class MainForm : Form, IMessageFilter
         MinimumSize = new Size(900, 560);
         StartPosition = FormStartPosition.CenterScreen;
 
-        _config = JsonStore.Load(_configPath, () => new AppConfig());
+        _config = JsonStore.Load(Existing(".config.json"), () => new AppConfig());
         _data = JsonStore.Load(DataPath, () => new UserData());
-        _trustPatterns = JsonStore.Load(Path.Combine(AppContext.BaseDirectory, "trusted-hosts.json"), () => new List<string>());
+        _trustPatterns = JsonStore.Load(Existing("trusted-hosts.json"), () => new List<string>());
 
         var version = typeof(MainForm).Assembly.GetName().Version?.ToString(3) ?? "0";
         _http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("HomeTuner", version));
@@ -109,6 +109,14 @@ internal sealed partial class MainForm : Form, IMessageFilter
         LoadMyList();
         SetUpAccounts();
     }
+
+    // In the single-file build the bundled files are unpacked elsewhere, so look beside the .exe too.
+    private static string BesideProgram(string name) =>
+        Path.Combine(Path.GetDirectoryName(Environment.ProcessPath) ?? AppContext.BaseDirectory, name);
+
+    /// <summary>The user's copy beside the program if there is one, otherwise the bundled default.</summary>
+    private static string Existing(string name) =>
+        File.Exists(BesideProgram(name)) ? BesideProgram(name) : Path.Combine(AppContext.BaseDirectory, name);
 
     private string DataPath => Path.Combine(_dataFolder, "userdata.json");
 
